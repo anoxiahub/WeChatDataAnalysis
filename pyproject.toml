@@ -29,9 +29,8 @@ dependencies = [
     "watchfiles>=1.1.0",
     "Pillow>=10.0",
     "huggingface-hub==1.27.0",
-    "onnxruntime==1.28.0; sys_platform != 'darwin'",
-    # macOS 固定使用同时提供 Apple Silicon / Intel、macOS 13+ wheel 的 CPU 版本。
-    "onnxruntime==1.23.2; sys_platform == 'darwin'",
+    # sherpa-onnx 1.13.8 需要 ORT C API 28；macOS 若钉在 1.23.2，Zipformer 会在加载时崩溃。
+    "onnxruntime==1.28.0",
     "tokenizers==0.23.1",
 ]
 
