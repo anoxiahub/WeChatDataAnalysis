@@ -2,7 +2,50 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
+
+
+def _ensure_macos_sherpa_onnx_runtime() -> None:
+    """Make sherpa-onnx able to load ONNX Runtime on macOS.
+
+    The PyPI `sherpa-onnx` wheel links `@rpath/libonnxruntime.dylib` but does
+    not ship that file.  This project installs `onnxruntime` separately, as
+    `libonnxruntime.<version>.dylib` under `onnxruntime/capi`.  Create a
+    loader-path symlink so Zipformer CTC can import without a packaging change.
+    """
+
+    if sys.platform != "darwin":
+        return
+
+    try:
+        import importlib.util
+
+        sherpa_spec = importlib.util.find_spec("sherpa_onnx")
+        ort_spec = importlib.util.find_spec("onnxruntime")
+        if not sherpa_spec or not sherpa_spec.origin or not ort_spec or not ort_spec.origin:
+            return
+
+        dest = Path(sherpa_spec.origin).resolve().parent / "lib" / "libonnxruntime.dylib"
+        capi = Path(ort_spec.origin).resolve().parent / "capi"
+        sources = sorted(
+            (item for item in capi.glob("libonnxruntime*.dylib") if item.is_file() and not item.is_symlink()),
+            key=lambda item: item.name,
+        )
+        if not sources:
+            return
+        desired = sources[-1].resolve()
+        try:
+            if dest.exists() and dest.resolve() == desired:
+                return
+        except OSError:
+            pass
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.unlink(missing_ok=True)
+        os.symlink(desired, dest)
+    except OSError:
+        return
 
 
 LANGUAGES = {"zh": "Chinese", "en": "English", "yue": "Cantonese", "ja": "Japanese",
@@ -77,6 +120,8 @@ class ZipformerBackend:
     chunk_seconds = 15
 
     def __init__(self, folder: Path, threads: int):
+        # macOS wheels omit the ONNX Runtime dylib; link it before importing.
+        _ensure_macos_sherpa_onnx_runtime()
         import sherpa_onnx
         self.model = sherpa_onnx.OfflineRecognizer.from_zipformer_ctc(
             model=str(folder / "ctc.int8.onnx"), tokens=str(folder / "data/tokens.txt"),
